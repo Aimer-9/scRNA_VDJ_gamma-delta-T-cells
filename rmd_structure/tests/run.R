@@ -1,0 +1,5 @@
+args <- commandArgs(trailingOnly = TRUE)
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
+directory <- dirname(normalizePath(script))
+if (!requireNamespace("testthat", quietly = TRUE)) stop("Install testthat before running the architecture tests")
+testthat::test_dir(file.path(directory, "testthat"), stop_on_failure = TRUE)

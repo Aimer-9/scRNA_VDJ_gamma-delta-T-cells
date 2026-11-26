@@ -1,0 +1,6 @@
+body { max-width: 1280px; margin: auto; padding: 1.5rem; }
+table { display: block; overflow-x: auto; max-width: 100%; white-space: nowrap; }
+img { max-width: 100%; height: auto; }
+pre { max-height: 38rem; overflow: auto; }
+details { margin-bottom: 1rem; }
+@media print { pre { max-height: none; } table { white-space: normal; } }

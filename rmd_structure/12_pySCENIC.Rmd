@@ -1,0 +1,61 @@
+---
+title: "12_pySCENIC: regulon inference"
+output:
+  html_document:
+    toc: true
+    code_folding: hide
+    self_contained: false
+    css: lib/report.css
+---
+
+Select cells, export expression, and run GRN inference, motif pruning, and AUCell.
+Step 13 visualizes these results. The Python environment is defined under `lib/pyscenic/envs/`.
+
+```{r setup, include=FALSE}
+architecture_root <- normalizePath(dirname(knitr::current_input(dir = TRUE)), mustWork = TRUE)
+source(file.path(architecture_root, "lib", "bootstrap.R"), local = TRUE)
+knitr::opts_chunk$set(message = FALSE, cache = FALSE)
+```
+
+## Editable parameters
+
+```{r parameters}
+step_params <- local({
+  run_dir <- rmd_path(Sys.getenv("RMD_RUN_DIR", "runs/default"), architecture_root)
+  seurat_rds <- file.path(run_dir, "rds", "all_seurat_celltype.rds")
+  out_dir <- file.path(run_dir, "pyscenic_10k")
+  # Set these three reference paths before running this optional step.
+  tf_list <- rmd_path("../pyscenic/ref/allTFs_hg38.txt", architecture_root)
+  ranking_dbs <- c(rmd_path("../pyscenic/ref/hg38.genes_vs_motifs.rankings.feather", architecture_root))
+  motif_annotations <- rmd_path("../pyscenic/ref/motifs.tbl", architecture_root)
+  list(run_dir = run_dir, seed = 1234L, execute_analysis = TRUE,
+    rebuild_data = FALSE, redraw_figures = TRUE,
+    seurat_rds = seurat_rds, out_dir = out_dir, tf_list = tf_list,
+    ranking_dbs = ranking_dbs, motif_annotations = motif_annotations,
+    assay = "RNA", layer = "counts", target_cells = 10000L, group_by = "cell_type",
+    min_cells_per_group = 200L, min_counts_per_gene = 3L, min_cells_per_gene = 10L,
+    export_chunk_cells = 500L, loom_chunk_cells = 250L, num_workers = 16L,
+    grn_num_workers = 1L, grn_method = "grnboost2", ctx_mode = "custom_multiprocessing",
+    pyscenic_python = "python3", pyscenic_command = "pyscenic",
+    required_inputs = c(seurat_rds, tf_list, ranking_dbs, motif_annotations),
+    checkpoint_outputs = file.path(out_dir, c("auc_mtx.loom", "regulons.csv", "adjacencies.tsv")))
+})
+```
+
+## Run or reuse inference
+
+```{r effective-parameters, results='asis'}
+display_step_parameters(step_params)
+```
+
+```{r analysis}
+context <- make_context(architecture_root, 12L, step_params)
+source(file.path(architecture_root, "lib", "steps", "12_pySCENIC.R"), local = TRUE)
+step_result <- run_12_pySCENIC(context, step_params)
+```
+
+## Saved outputs
+
+```{r outputs, results='asis'}
+display_step_outputs(step_result, context$report_dir)
+```

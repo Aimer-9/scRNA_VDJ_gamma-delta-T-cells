@@ -9,3 +9,10 @@ __pycache__/
 *.pyc
 downstream_runs/
 _targets/
+
+# Local analysis outputs, metadata and review material.
+/figures/
+/metadata/
+/plan/
+/review_comments/
+/Rplots.pdf

@@ -1,0 +1,237 @@
+---
+title: "10_CDR3paired: downstream analysis"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+    self_contained: false
+    css: lib/report.css
+---
+
+Characterize selected paired clones, their dispersion, Hallmark activity, and optional Monocle3 trajectory.
+
+```{r setup, include=FALSE}
+architecture_root <- normalizePath(dirname(knitr::current_input(dir = TRUE)), mustWork = TRUE)
+source(file.path(architecture_root, "lib", "bootstrap.R"), local = TRUE)
+knitr::opts_chunk$set(message = FALSE, warning = TRUE, cache = FALSE, fig.retina = 1)
+```
+
+## Editable parameters
+
+Edit this chunk before knitting. Paths are resolved from `rmd_structure/`.
+Use the same run directory and seed across related steps. Changing analysis
+settings requires `rebuild_data <- TRUE`; marker testing additionally requires
+`rebuild_markers <- TRUE`. NULL figure dimensions keep automatic sizing.
+
+```{r parameters}
+step_params <- local({
+  run_dir <- rmd_path(Sys.getenv("RMD_RUN_DIR", "runs/default"), architecture_root)
+
+  seed <- 1234L
+
+  execute_analysis <- TRUE
+
+  rebuild_data <- FALSE
+
+  redraw_figures <- TRUE
+
+  rebuild_markers <- FALSE
+
+  rds_dir <- file.path(run_dir, "rds")
+
+  table_dir <- file.path(run_dir, "table")
+
+  # Descriptive sample x population AUCell companions, with no artificial replicates.
+  hallmark_pseudobulk_min_cells <- 20L
+
+  figure_dir <- file.path(run_dir, "figures", "10_CDR3paired")
+
+  soupx_dir <- file.path(run_dir, "soupx")
+
+  tcr_policy_version <- "human_tcr_features_v1.0.0"
+
+  publication_font_size <- 12
+
+  publication_title_size <- 14
+
+  publication_font_family_name <- "Arial"
+
+  # Optional replacements: named pathway->gene lists and list(s.genes=..., g2m.genes=...).
+  # NULL uses the installed package's standard Hallmark / cell-cycle definitions.
+  hallmark_gene_sets <- NULL
+  cell_cycle_features <- NULL
+
+  group_levels <- c("Unexpanded", "Blank", "AB3", "ZOL", "PAN", "MSH2")
+
+  sample_name_levels <- c("Unexpanded_4", "Unexpanded_5", "Unexpanded_7", "Blank_3", "Blank_4", "Blank_5",
+      "AB3_1", "AB3_2", "AB3_3", "ZOL_6", "ZOL_7", "ZOL_8", "PAN_1", "PAN_2", "PAN_3", "MSH2_3", "MSH2_4",
+      "MSH2_5")
+
+  cell_type_levels <- c("Memory Vd2", "Pre-activated Vd2", "ZOL Effector Vd2", "ZOL FOXP3+ Vd2",
+      "PAN Effector Vd2", "Naive Vd1", "Pre-activated Vd1", "Effector Vd1")
+
+  color_group <- c(Unexpanded = "#1f77b4", Blank = "#ff7f0e", AB3 = "#2ca02c", ZOL = "#17becf", PAN = "#d62728",
+      MSH2 = "#9467bd")
+
+  color_sample_name <- c(Unexpanded_4 = "#6BAED6", Unexpanded_5 = "#3182BD", Unexpanded_7 = "#08519C",
+      Blank_3 = "#FDBF6F", Blank_4 = "#FF7F00", Blank_5 = "#B15928", AB3_1 = "#A1D99B", AB3_2 = "#31A354",
+      AB3_3 = "#006D2C", ZOL_6 = "#9EDAE5", ZOL_7 = "#17BECF", ZOL_8 = "#087E8B", PAN_1 = "#FB9A99", PAN_2 = "#E31A1C",
+      PAN_3 = "#A50F15", MSH2_3 = "#BCBDDC", MSH2_4 = "#756BB1", MSH2_5 = "#54278F")
+
+  color_celltype <- c(`Memory Vd2` = "#D55E00", `Pre-activated Vd2` = "#E69F00", `ZOL Effector Vd2` = "#CC79A7",
+      `ZOL FOXP3+ Vd2` = "#7F3C8D", `PAN Effector Vd2` = "#E15759", `Naive Vd1` = "#009E73", `Pre-activated Vd1` = "#56B4E9",
+      `Effector Vd1` = "#0072B2")
+
+  color_cellcycle <- c(G1 = "#4E79A7", S = "#F28E2B", G2M = "#59A14F")
+
+  seurat_celltype_rds <- file.path(rds_dir, "all_seurat_celltype.rds")
+
+  paired_cdr3_rds <- file.path(rds_dir, "barcode_trgd_paired.rds")
+
+  pair_rank_metadata_rds <- file.path(rds_dir, "trdg_pair_rank_metadata.rds")
+
+  toprank_cells_rds <- file.path(rds_dir, "all_seurat_celltype_toprank_cells.rds")
+
+  graph_test_rds <- file.path(rds_dir, "pr_graph_test_res_toprank.rds")
+
+  toprank_vd2_pairs_csv <- file.path(table_dir, "toprank_vd2_trdg_pairs_for_monocle3.csv")
+
+  trdg_clone_dispersion_csv <- file.path(table_dir, "trdg_clone_dispersion_metrics.csv")
+
+  trdg_pair_rank_metadata_csv <- file.path(table_dir, "trdg_pair_rank_metadata.csv")
+
+  top_rank_n <- 10
+
+  toprank_target_cells <- 5000
+
+  force_ranked_rds <- rebuild_data
+
+  force_ranked_plot <- redraw_figures
+
+  excluded_shared_pair_groups <- c("AB3")
+
+  required_top_clone_groups <- c("Unexpanded", "ZOL", "PAN")
+
+  trajectory_root_cell_type <- "Memory Vd2"
+
+  min_cells_per_gene_for_graph_test <- 10
+
+  graph_test_core_fraction <- 0.7
+
+  colors_rank_pair <- c(RColorBrewer::brewer.pal(12, "Set3"), RColorBrewer::brewer.pal(8, "Set2"))
+
+  vd2_hallmark_pathways <- c("HALLMARK_P53_PATHWAY", "HALLMARK_TNFA_SIGNALING_VIA_NFKB", "HALLMARK_HYPOXIA",
+      "HALLMARK_INTERFERON_ALPHA_RESPONSE", "HALLMARK_INTERFERON_GAMMA_RESPONSE", "HALLMARK_WNT_BETA_CATENIN_SIGNALING",
+      "HALLMARK_IL6_JAK_STAT3_SIGNALING", "HALLMARK_INFLAMMATORY_RESPONSE", "HALLMARK_MTORC1_SIGNALING",
+      "HALLMARK_FATTY_ACID_METABOLISM", "HALLMARK_OXIDATIVE_PHOSPHORYLATION", "HALLMARK_MITOTIC_SPINDLE")
+
+  vd1_hallmark_pathways <- c("HALLMARK_TNFA_SIGNALING_VIA_NFKB", "HALLMARK_P53_PATHWAY", "HALLMARK_WNT_BETA_CATENIN_SIGNALING",
+      "HALLMARK_INTERFERON_ALPHA_RESPONSE", "HALLMARK_INTERFERON_GAMMA_RESPONSE", "HALLMARK_IL6_JAK_STAT3_SIGNALING",
+      "HALLMARK_INFLAMMATORY_RESPONSE", "HALLMARK_MTORC1_SIGNALING", "HALLMARK_FATTY_ACID_METABOLISM",
+      "HALLMARK_TGF_BETA_SIGNALING", "HALLMARK_OXIDATIVE_PHOSPHORYLATION", "HALLMARK_MITOTIC_SPINDLE")
+
+  figure_overrides <- list(
+    "trdg_clone_dispersion_score" = list(width = 8, height = 5),
+    "trdg_clone_dispersion_components" = list(width = 8, height = 4),
+    "plot_rank_top10_proportion" = list(width = 10, height = 2),
+    "plot_rank_top10_celltype_proportion" = list(width = 10, height = 5),
+    "toprank_umap_TRDG_pair_clone" = list(width = 8, height = 6),
+    "toprank_umap_celltype" = list(width = 8, height = 6),
+    "toprank_subset_umap_TRDG_pair_clone" = list(width = 8, height = 6),
+    "hallmark_heatmap_top_vd2_pairs" = list(width = 16, height = 10),
+    "hallmark_heatmap_toprank_TRDG_pair_clones" = list(width = 20, height = 14),
+    "hallmark_heatmap_all_vd2" = list(width = 16, height = 10),
+    "hallmark_heatmap_all_vd1" = list(width = 16, height = 10),
+    "plot_umap_pseudotime" = list(width = 7, height = 5),
+    "plot_umap_cellcycle" = list(width = 10, height = 8),
+    "pseudotime_heatmap" = list(width = 10, height = 8),
+    "hallmark_enrichment_cluster_3" = list(width = 8, height = 5),
+    "all_seurat_celltype_toprank_heatmap_hallmark" = list(width = 16, height = 10)
+  )
+
+  required_inputs <- c(seurat_celltype_rds, paired_cdr3_rds)
+
+  checkpoint_outputs <- c(pair_rank_metadata_rds,toprank_cells_rds,trdg_clone_dispersion_csv)
+
+  list(
+    run_dir = run_dir,
+    seed = seed,
+    execute_analysis = execute_analysis,
+    rebuild_data = rebuild_data,
+    redraw_figures = redraw_figures,
+    rebuild_markers = rebuild_markers,
+    rds_dir = rds_dir,
+    table_dir = table_dir,
+    hallmark_pseudobulk_min_cells = hallmark_pseudobulk_min_cells,
+    figure_dir = figure_dir,
+    soupx_dir = soupx_dir,
+    tcr_policy_version = tcr_policy_version,
+    publication_font_size = publication_font_size,
+    publication_title_size = publication_title_size,
+    publication_font_family_name = publication_font_family_name,
+    hallmark_gene_sets = hallmark_gene_sets,
+    cell_cycle_features = cell_cycle_features,
+    group_levels = group_levels,
+    sample_name_levels = sample_name_levels,
+    cell_type_levels = cell_type_levels,
+    color_group = color_group,
+    color_sample_name = color_sample_name,
+    color_celltype = color_celltype,
+    color_cellcycle = color_cellcycle,
+    seurat_celltype_rds = seurat_celltype_rds,
+    paired_cdr3_rds = paired_cdr3_rds,
+    pair_rank_metadata_rds = pair_rank_metadata_rds,
+    toprank_cells_rds = toprank_cells_rds,
+    graph_test_rds = graph_test_rds,
+    toprank_vd2_pairs_csv = toprank_vd2_pairs_csv,
+    trdg_clone_dispersion_csv = trdg_clone_dispersion_csv,
+    trdg_pair_rank_metadata_csv = trdg_pair_rank_metadata_csv,
+    top_rank_n = top_rank_n,
+    toprank_target_cells = toprank_target_cells,
+    force_ranked_rds = force_ranked_rds,
+    force_ranked_plot = force_ranked_plot,
+    excluded_shared_pair_groups = excluded_shared_pair_groups,
+    required_top_clone_groups = required_top_clone_groups,
+    trajectory_root_cell_type = trajectory_root_cell_type,
+    min_cells_per_gene_for_graph_test = min_cells_per_gene_for_graph_test,
+    graph_test_core_fraction = graph_test_core_fraction,
+    colors_rank_pair = colors_rank_pair,
+    vd2_hallmark_pathways = vd2_hallmark_pathways,
+    vd1_hallmark_pathways = vd1_hallmark_pathways,
+    figure_overrides = figure_overrides,
+    required_inputs = required_inputs,
+    checkpoint_outputs = checkpoint_outputs
+  )
+})
+```
+
+## Input checks and analysis
+
+```{r effective-parameters, results='asis'}
+display_step_parameters(step_params)
+```
+
+```{r analysis}
+context <- make_context(architecture_root, 10L, step_params)
+source(file.path(architecture_root, "lib", "steps", "10_CDR3paired.R"), local = TRUE)
+step_result <- run_10_CDR3paired(context, step_params)
+```
+
+## Summary tables
+
+```{r tables, results='asis'}
+display_step_tables(step_result)
+```
+
+## Figures
+
+```{r figures, results='asis'}
+display_step_figures(step_result, context$report_dir)
+```
+
+## Saved outputs
+
+```{r outputs, results='asis'}
+display_step_outputs(step_result, context$report_dir)
+```

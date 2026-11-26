@@ -9,6 +9,7 @@ CELLRANGER_DIR="${CODE_DIR}/cellranger"
 FASTQ_QC_SH="${CELLRANGER_DIR}/src/01_fastq_qc.sh"
 GEN_CFG_PY="${CELLRANGER_DIR}/src/02_generate_cellranger_configs.py"
 MULTI_SH="${CELLRANGER_DIR}/src/03_cellranger_multi.sh"
+MERGE_WEB_SUMMARIES_PY="${CELLRANGER_DIR}/src/04_merge_web_summaries.py"
 
 pick_first_existing() {
     local path
@@ -31,6 +32,7 @@ SAMPLES="$(pick_first_existing \
     "${CODE_DIR}/example/input/samples.csv" || true)"
 TEMPLATE="${CELLRANGER_DIR}/src/multi_template.csv"
 OUTDIR=""
+WEB_SUMMARY_OUTPUT=""
 QC_OUTDIR=""
 THREADS=""
 
@@ -43,6 +45,7 @@ Subcommands:
   dry-run   Validate params.yaml + samples.csv values/paths, then print planned commands
   qc        Run cellranger/src/01_fastq_qc.sh
   multi     Generate Cell Ranger multi configs, then run cellranger multi
+  web-summary  Create an HTML index linking to per-sample Cell Ranger web summaries
   all       Run qc, then multi
 
 Options:
@@ -50,6 +53,7 @@ Options:
   --samples PATH    Path to samples.csv
   --template PATH   Path to multi_template.csv
   --outdir DIR      Pipeline output root (overrides params.yaml outdir)
+  --output PATH     Index path for web-summary (default: <outdir>/cellranger_output/web_summary_merged.html)
   --qc-outdir DIR   FASTQ QC output directory (default: <outdir>/fastq_qc)
   --threads INT     Threads for FastQC in qc/all (default: cellranger.fastqc_threads in params, or 4)
   -h, --help        Show help
@@ -58,6 +62,7 @@ Examples:
   bash scripts/cellranger.sh dry-run
   bash scripts/cellranger.sh qc --params code/config/params.yaml --samples code/config/samples.csv
   bash scripts/cellranger.sh multi --params code/config/params.yaml --samples code/config/samples.csv
+  bash scripts/cellranger.sh web-summary --params code/config/params.yaml --samples code/config/samples.csv
   bash scripts/cellranger.sh all --params code/config/params.yaml --samples code/config/samples.csv
 USAGE
 }
@@ -378,6 +383,14 @@ run_multi() {
         --outdir "${OUTDIR}"
 }
 
+run_web_summary() {
+    local output_path="${WEB_SUMMARY_OUTPUT:-${OUTDIR}/cellranger_output/web_summary_merged.html}"
+    python3 "${MERGE_WEB_SUMMARIES_PY}" \
+        --samples "${SAMPLES}" \
+        --cellranger-output "${OUTDIR}/cellranger_output" \
+        --output "${output_path}"
+}
+
 show_planned_commands() {
     echo "[PLAN] QC command:"
     echo "  bash ${FASTQ_QC_SH} --params ${PARAMS} --samples ${SAMPLES} --outdir ${QC_OUTDIR} --threads ${THREADS}"
@@ -395,7 +408,7 @@ fi
 shift
 
 case "${SUBCOMMAND}" in
-    dry-run|qc|multi|all) ;;
+    dry-run|qc|multi|web-summary|all) ;;
     *)
         echo "[ERROR] Unknown subcommand: ${SUBCOMMAND}" >&2
         usage
@@ -421,6 +434,10 @@ while [[ $# -gt 0 ]]; do
             OUTDIR="$2"
             shift 2
             ;;
+        --output)
+            WEB_SUMMARY_OUTPUT="$2"
+            shift 2
+            ;;
         --qc-outdir)
             QC_OUTDIR="$2"
             shift 2
@@ -441,13 +458,19 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-require_file "${FASTQ_QC_SH}" "fastq_qc script"
-require_file "${GEN_CFG_PY}" "config generation script"
-require_file "${MULTI_SH}" "cellranger multi script"
+if [[ "${SUBCOMMAND}" == "web-summary" ]]; then
+    require_file "${MERGE_WEB_SUMMARIES_PY}" "web-summary merger script"
+else
+    require_file "${FASTQ_QC_SH}" "fastq_qc script"
+    require_file "${GEN_CFG_PY}" "config generation script"
+    require_file "${MULTI_SH}" "cellranger multi script"
+fi
 
 require_file "${PARAMS}" "params.yaml"
 require_file "${SAMPLES}" "samples.csv"
-require_file "${TEMPLATE}" "multi template"
+if [[ "${SUBCOMMAND}" != "web-summary" ]]; then
+    require_file "${TEMPLATE}" "multi template"
+fi
 
 if [[ -z "${OUTDIR}" ]]; then
     OUTDIR="$(read_outdir_from_params "${PARAMS}")"
@@ -482,6 +505,10 @@ case "${SUBCOMMAND}" in
     multi)
         require_cmd Rscript
         run_multi
+        ;;
+    web-summary)
+        require_cmd python3
+        run_web_summary
         ;;
     all)
         require_cmd Rscript

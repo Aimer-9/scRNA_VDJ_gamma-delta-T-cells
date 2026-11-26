@@ -1,0 +1,57 @@
+---
+title: "Architecture smoke report"
+output:
+  html_document:
+    code_folding: hide
+    self_contained: false
+---
+
+```{r setup, include=FALSE}
+architecture_root <- normalizePath(file.path(dirname(knitr::current_input(dir = TRUE)), "..", ".."))
+source(file.path(architecture_root, "lib", "bootstrap.R"), local = TRUE)
+knitr::opts_chunk$set(cache = FALSE)
+```
+
+```{r parameters}
+step_params <- read_rmd_parameters(file.path(architecture_root, "02_DataClean.Rmd"), architecture_root)
+step_params$required_inputs <- character()
+step_params$checkpoint_outputs <- file.path(step_params$rds_dir, "smoke.rds")
+step_params$redraw_figures <- FALSE
+step_params$max_trd_chains <- 1
+step_params$figure_overrides <- list(smoke_plot = list(width = 6, height = 4))
+```
+
+```{r analysis}
+context <- make_context(architecture_root, 2L, step_params)
+step_result <- execute_step(context, step_params, quote({}), "ggplot2", quote({
+  summary <- data.frame(sample_id = "fixture", max_trd_chains = max_trd_chains, cells = 4)
+  write.csv(summary, file.path(table_dir, "2_smoke.csv"), row.names = FALSE)
+  saveRDS(summary, checkpoint_outputs)
+  plot <- ggplot2::ggplot(data.frame(trd = 0:3, score = c(0, .1, .3, .8)), ggplot2::aes(trd, score)) + ggplot2::geom_point()
+  save_plot(plot, "smoke_plot", 6, 4)
+}))
+```
+
+## Parameters
+
+```{r parameter-report, results='asis'}
+display_step_parameters(step_params)
+```
+
+## Tables
+
+```{r tables, results='asis'}
+display_step_tables(step_result)
+```
+
+## Figures
+
+```{r figures, results='asis'}
+display_step_figures(step_result, context$report_dir)
+```
+
+## Outputs
+
+```{r outputs, results='asis'}
+display_step_outputs(step_result, context$report_dir)
+```

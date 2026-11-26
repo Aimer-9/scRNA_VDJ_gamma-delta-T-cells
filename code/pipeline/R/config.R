@@ -40,7 +40,7 @@ read_pipeline_config <- function(root = pipeline_root()) {
     samples_path = samples_path,
     cellranger_output = resolve_pipeline_path(cellranger_output, root),
     excluded_sample_ids = unlist(analysis$excluded_sample_ids %||% character(), use.names = FALSE),
-    seed = as.integer(analysis$seed %||% 1234L),
+    seed = as.integer(Sys.getenv("TCR_RANDOM_SEED", as.character(analysis$seed %||% 1234L))),
     artifacts = lapply(modifyList(defaults, artifacts), resolve_pipeline_path, root = root)
   )
 }

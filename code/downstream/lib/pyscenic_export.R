@@ -5,6 +5,11 @@ suppressPackageStartupMessages({
   library(Matrix)
 })
 
+# Shared bootstrap resolves helper files without changing command-line behavior.
+.pyscenic_script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
+downstream_lib_dir <- dirname(normalizePath(.pyscenic_script, mustWork = TRUE))
+source(file.path(downstream_lib_dir, "load_step.R"))
+load_downstream_step("12_pySCENIC", downstream_lib_dir, envir = environment())
 args <- commandArgs(trailingOnly = TRUE)
 if (!length(args) %in% c(9, 10)) {
   stop(
@@ -60,7 +65,7 @@ if (!is.na(cell_list_tsv) && nzchar(cell_list_tsv)) {
 }
 
 if (downsample_cells > 0 && ncol(expr_matrix) > downsample_cells) {
-  set.seed(1234)
+  set.seed(as.integer(Sys.getenv("TCR_RANDOM_SEED", "1234")))
   cells_to_keep <- sample(colnames(expr_matrix), downsample_cells)
   expr_matrix <- expr_matrix[, cells_to_keep, drop = FALSE]
   seurat_obj <- subset(seurat_obj, cells = cells_to_keep)
@@ -72,17 +77,6 @@ expr_matrix <- expr_matrix[genes_to_keep, , drop = FALSE]
 
 message("Exporting ", nrow(expr_matrix), " genes x ", ncol(expr_matrix), " cells")
 
-write_csv_field <- function(values, connection) {
-  write.table(
-    values,
-    file = connection,
-    sep = ",",
-    quote = FALSE,
-    row.names = FALSE,
-    col.names = FALSE,
-    append = TRUE
-  )
-}
 
 if (file.exists(expr_csv)) {
   file.remove(expr_csv)

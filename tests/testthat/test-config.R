@@ -14,5 +14,9 @@ testthat::test_that("sample metadata rejects duplicate sample identifiers", {
 testthat::test_that("legacy artifact contract preserves established RDS paths", {
   config <- list(artifacts = list(rds_dir = "rds", table_dir = "table"))
   testthat::expect_equal(legacy_step_outputs(config, "2_DataClean.R"), "rds/all_seurat_2.rds")
-  testthat::expect_true("rds/trdg_pair_rank_metadata.rds" %in% legacy_step_outputs(config, "9_CDR3paired.R"))
+  testthat::expect_equal(legacy_step_outputs(config, "3_ClusterFiltering.R"), "rds/all_seurat_4.rds")
+  testthat::expect_equal(legacy_step_outputs(config, "4_cellAnnotation.R"), "rds/all_seurat_celltype.rds")
+  testthat::expect_true("rds/trdg_pair_rank_metadata.rds" %in% legacy_step_outputs(config, "10_CDR3paired.R"))
+  testthat::expect_false("3_cellAnnotation.R" %in% legacy_steps)
+  testthat::expect_true(all(file.exists(testthat::test_path("..", "..", "code", "downstream", legacy_steps))))
 })

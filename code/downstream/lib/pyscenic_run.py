@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run and validate the Python portion of the project pySCENIC workflow.
 
-The shell entry point, ``11_pySCENIC.sh``, performs balanced cell selection
+The shell entry point, ``12_pySCENIC.sh``, performs balanced cell selection
 and exports a cells-by-genes CSV from Seurat. This module then:
 
 1. validates the pinned Python environment and TF/gene overlap;
@@ -64,7 +64,7 @@ def parse_args() -> argparse.Namespace:
         choices=["grnboost2", "genie3"],
         help="pySCENIC grn inference method.",
     )
-    parser.add_argument("--seed", default="", help="Optional pySCENIC grn random seed.")
+    parser.add_argument("--seed", default="1234", help="Fixed pySCENIC random seed.")
     parser.add_argument(
         "--ctx-mode",
         default="custom_multiprocessing",
@@ -533,6 +533,8 @@ def main() -> int:
         [
             pyscenic,
             "aucell",
+            "--seed",
+            str(args.seed),
             expr_loom,
             args.regulons_csv,
             "--output",

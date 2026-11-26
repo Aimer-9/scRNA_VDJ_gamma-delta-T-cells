@@ -1,0 +1,245 @@
+---
+title: "03_ClusterFiltering: downstream analysis"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+    self_contained: false
+    css: lib/report.css
+---
+
+Review cluster diagnostics and apply editable cluster-removal decisions, reclustering after each selection.
+
+```{r setup, include=FALSE}
+architecture_root <- normalizePath(dirname(knitr::current_input(dir = TRUE)), mustWork = TRUE)
+source(file.path(architecture_root, "lib", "bootstrap.R"), local = TRUE)
+knitr::opts_chunk$set(message = FALSE, warning = TRUE, cache = FALSE, fig.retina = 1)
+```
+
+## Editable parameters
+
+Edit this chunk before knitting. Paths are resolved from `rmd_structure/`.
+Use the same run directory and seed across related steps. Changing analysis
+settings requires `rebuild_data <- TRUE`; marker testing additionally requires
+`rebuild_markers <- TRUE`. NULL figure dimensions keep automatic sizing.
+
+```{r parameters}
+step_params <- local({
+  run_dir <- rmd_path(Sys.getenv("RMD_RUN_DIR", "runs/default"), architecture_root)
+
+  seed <- 1234L
+
+  execute_analysis <- TRUE
+
+  # Rebuild clustering/removals after changing upstream data or removal settings.
+  rebuild_data <- FALSE
+
+  redraw_figures <- TRUE
+
+  # Independent of rebuild_data: existing marker CSVs are reused unless TRUE.
+  rebuild_markers <- FALSE
+
+  rds_dir <- file.path(run_dir, "rds")
+
+  table_dir <- file.path(run_dir, "table")
+
+  figure_dir <- file.path(run_dir, "figures", "3_ClusterFiltering")
+
+  soupx_dir <- file.path(run_dir, "soupx")
+
+  tcr_policy_version <- "human_tcr_features_v1.0.0"
+
+  publication_font_size <- 12
+
+  publication_title_size <- 14
+
+  publication_font_family_name <- "Arial"
+
+  # Optional replacements: named pathway->gene lists and list(s.genes=..., g2m.genes=...).
+  # NULL uses the installed package's standard Hallmark / cell-cycle definitions.
+  hallmark_gene_sets <- NULL
+  cell_cycle_features <- NULL
+
+  metadata_file <- rmd_path("../code/config/samples.csv", architecture_root)
+
+  group_levels <- c("Unexpanded", "Blank", "AB3", "ZOL", "PAN", "MSH2")
+
+  sample_name_levels <- c("Unexpanded_4", "Unexpanded_5", "Unexpanded_7", "Blank_3", "Blank_4", "Blank_5",
+      "AB3_1", "AB3_2", "AB3_3", "ZOL_6", "ZOL_7", "ZOL_8", "PAN_1", "PAN_2", "PAN_3", "MSH2_3", "MSH2_4",
+      "MSH2_5")
+
+  cell_type_levels <- c("Memory Vd2", "Pre-activated Vd2", "ZOL Effector Vd2", "ZOL FOXP3+ Vd2",
+      "PAN Effector Vd2", "Naive Vd1", "Pre-activated Vd1", "Effector Vd1")
+
+  color_group <- c(Unexpanded = "#1f77b4", Blank = "#ff7f0e", AB3 = "#2ca02c", ZOL = "#17becf", PAN = "#d62728",
+      MSH2 = "#9467bd")
+
+  color_sample_name <- c(Unexpanded_4 = "#6BAED6", Unexpanded_5 = "#3182BD", Unexpanded_7 = "#08519C",
+      Blank_2 = "#BDBDBD", Blank_3 = "#FDBF6F", Blank_4 = "#FF7F00", Blank_5 = "#B15928", AB3_1 = "#A1D99B", AB3_2 = "#31A354",
+      AB3_3 = "#006D2C", ZOL_6 = "#9EDAE5", ZOL_7 = "#17BECF", ZOL_8 = "#087E8B", PAN_1 = "#FB9A99", PAN_2 = "#E31A1C",
+      PAN_3 = "#A50F15", MSH2_3 = "#BCBDDC", MSH2_4 = "#756BB1", MSH2_5 = "#54278F")
+
+  color_celltype <- c(`Memory Vd2` = "#D55E00", `Pre-activated Vd2` = "#E69F00", `ZOL Effector Vd2` = "#CC79A7",
+      `ZOL FOXP3+ Vd2` = "#7F3C8D", `PAN Effector Vd2` = "#E15759", `Naive Vd1` = "#009E73", `Pre-activated Vd1` = "#56B4E9",
+      `Effector Vd1` = "#0072B2")
+
+  color_cellcycle <- c(G1 = "#4E79A7", S = "#F28E2B", G2M = "#59A14F")
+
+  filter_stats_file <- file.path(table_dir, "3_ClusterFiltering_filter_stats_by_sample.csv")
+
+  seurat_filtered_rds <- file.path(rds_dir, "all_seurat_2.rds")
+
+  seurat_3_rds <- file.path(rds_dir, "all_seurat_3.rds")
+
+  seurat_4_rds <- file.path(rds_dir, "all_seurat_4.rds")
+
+  seurat_marker_file <- file.path(table_dir, "markers.csv")
+
+  seurat_3_marker_file <- file.path(table_dir, "all_seurat_3_seurat_markers.csv")
+
+  # Explicit exclusion carried forward from step 1, not a cell-count threshold.
+  excluded_sample_id <- c("Blank-2")
+
+  # PCs used for neighbors/UMAP; each listed resolution is saved for review.
+  cluster_dims <- 1:20
+
+  cluster_resolutions <- seq(0.1, 0.3, by = 0.1)
+  diagnostic_cluster_columns <- paste0("RNA_snn_res.", format(cluster_resolutions, trim = TRUE, scientific = FALSE))
+
+  # Optional exploratory subset integration; it does not set the removal clusters.
+  run_integration_check <- FALSE
+
+  integration_check_n_cells <- 2000
+
+  force_cluster_filtering <- rebuild_data
+
+  force_cluster_filtering_plot <- redraw_figures
+
+  # Expression panels support manual cluster review; genes are not cell cutoffs.
+  # Reference expression for evaluating mixed T-cell/contaminant clusters.
+  t_cell_reference_markers <- c("CD3D", "CD3E", "CD247", "TRDC", "TRGC1", "TRGC2")
+
+  b_cell_contamination_markers <- c("MS4A1", "CD79A", "CD79B", "CD74", "HLA-DRA", "BANK1", "CD37", "MZB1")
+
+  plasma_cell_contamination_markers <- c("JCHAIN", "MZB1", "XBP1", "SDC1", "PRDM1", "DERL3", "HERPUD1",
+      "FKBP11", "TNFRSF17")
+
+  myeloid_contamination_marker_sets <- list(`Monocyte markers` = c("LYZ", "LST1", "FCN1", "S100A8", "S100A9"),
+      `DC markers` = c("FCER1A", "CLEC10A", "CST3", "LILRA4"), `Macrophage markers` = c("CD68", "CD163",
+          "MSR1", "C1QA"), `Neutrophil markers` = c("FCGR3B", "CSF3R", "CXCR2", "MPO"))
+
+  all_seurat_3_cluster10_contamination_marker_sets <- list(`Mast basophil eosinophil markers` = c("TPSAB1",
+      "TPSB2", "TPSD1", "CPA3", "MS4A2", "CTSG", "RNASE3", "RNASE2", "CLC", "PRG2", "GATA2"), `Myeloid DC macrophage markers` = c("APOE",
+      "FCER1A", "LYZ", "CST3", "FCER1G", "IRF8", "MNDA", "TMEM176A", "TMEM176B", "MS4A3"), `B plasma markers` = c("JCHAIN",
+      "BANK1", "MZB1", "XBP1", "CD79A", "CD79B", "MS4A1"))
+
+  # Round 1: review B/plasma markers, then remove these IDs at this resolution.
+  # IDs belong to this dataset/seed; recheck diagnostic plots after upstream changes.
+  first_filter_resolution <- 0.3
+
+  first_filter_cluster_column <- paste0("RNA_snn_res.", first_filter_resolution)
+
+  first_remove_clusters <- c("10", "11")
+
+  # Round 2 uses cluster IDs recomputed AFTER round 1, not the original labels.
+  second_filter_resolution <- 0.2
+
+  second_filter_cluster_column <- paste0("RNA_snn_res.", second_filter_resolution)
+
+  second_remove_clusters <- c("10")
+
+  figure_overrides <- list(
+
+  )
+
+  required_inputs <- c(metadata_file, seurat_filtered_rds, file.path(table_dir, "1_ReadData_pre_exclusion_samples.csv"))
+
+  checkpoint_outputs <- c(seurat_3_rds, seurat_4_rds, filter_stats_file, file.path(rds_dir, "all_seurat_2_clustered.rds"))
+
+  list(
+    run_dir = run_dir,
+    seed = seed,
+    execute_analysis = execute_analysis,
+    rebuild_data = rebuild_data,
+    redraw_figures = redraw_figures,
+    rebuild_markers = rebuild_markers,
+    rds_dir = rds_dir,
+    table_dir = table_dir,
+    figure_dir = figure_dir,
+    soupx_dir = soupx_dir,
+    tcr_policy_version = tcr_policy_version,
+    publication_font_size = publication_font_size,
+    publication_title_size = publication_title_size,
+    publication_font_family_name = publication_font_family_name,
+    hallmark_gene_sets = hallmark_gene_sets,
+    cell_cycle_features = cell_cycle_features,
+    metadata_file = metadata_file,
+    group_levels = group_levels,
+    sample_name_levels = sample_name_levels,
+    cell_type_levels = cell_type_levels,
+    color_group = color_group,
+    color_sample_name = color_sample_name,
+    color_celltype = color_celltype,
+    color_cellcycle = color_cellcycle,
+    filter_stats_file = filter_stats_file,
+    seurat_filtered_rds = seurat_filtered_rds,
+    seurat_3_rds = seurat_3_rds,
+    seurat_4_rds = seurat_4_rds,
+    seurat_marker_file = seurat_marker_file,
+    seurat_3_marker_file = seurat_3_marker_file,
+    excluded_sample_id = excluded_sample_id,
+    cluster_dims = cluster_dims,
+    cluster_resolutions = cluster_resolutions,
+    diagnostic_cluster_columns = diagnostic_cluster_columns,
+    run_integration_check = run_integration_check,
+    integration_check_n_cells = integration_check_n_cells,
+    force_cluster_filtering = force_cluster_filtering,
+    force_cluster_filtering_plot = force_cluster_filtering_plot,
+    t_cell_reference_markers = t_cell_reference_markers,
+    b_cell_contamination_markers = b_cell_contamination_markers,
+    plasma_cell_contamination_markers = plasma_cell_contamination_markers,
+    myeloid_contamination_marker_sets = myeloid_contamination_marker_sets,
+    all_seurat_3_cluster10_contamination_marker_sets = all_seurat_3_cluster10_contamination_marker_sets,
+    first_filter_resolution = first_filter_resolution,
+    first_filter_cluster_column = first_filter_cluster_column,
+    first_remove_clusters = first_remove_clusters,
+    second_filter_resolution = second_filter_resolution,
+    second_filter_cluster_column = second_filter_cluster_column,
+    second_remove_clusters = second_remove_clusters,
+    figure_overrides = figure_overrides,
+    required_inputs = required_inputs,
+    checkpoint_outputs = checkpoint_outputs
+  )
+})
+```
+
+## Input checks and analysis
+
+```{r effective-parameters, results='asis'}
+display_step_parameters(step_params)
+```
+
+```{r analysis}
+context <- make_context(architecture_root, 3L, step_params)
+source(file.path(architecture_root, "lib", "steps", "03_ClusterFiltering.R"), local = TRUE)
+step_result <- run_03_ClusterFiltering(context, step_params)
+```
+
+## Summary tables
+
+```{r tables, results='asis'}
+display_step_tables(step_result)
+```
+
+## Figures
+
+```{r figures, results='asis'}
+display_step_figures(step_result, context$report_dir)
+```
+
+## Saved outputs
+
+```{r outputs, results='asis'}
+display_step_outputs(step_result, context$report_dir)
+```
